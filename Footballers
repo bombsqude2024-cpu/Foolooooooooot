@@ -33,11 +33,11 @@ if TYPE_CHECKING:
 PITCH_L = 9.0          # half length  (goal line at x = +-PITCH_L)  <- goals distance
 PITCH_W = 4.9          # half width   (touch lines at z = +-PITCH_W)
 STRIPES = 11           # odd number = symmetric mowing stripes
-LINE_T = 0.13          # line thickness
+LINE_T = 0.16          # line thickness
 GOAL_W = 3.7           # goal mouth width
 GOAL_H = 1.7           # goal height
 GOAL_D = 1.8           # goal depth (behind the goal line)
-NET_CELL = 0.38        # net grid cell size
+NET_CELL = 0.45        # net grid cell size
 PEN_D, PEN_HW = 3.4, 3.9   # penalty area depth / half width
 GA_D, GA_HW = 1.3, 2.5     # goal area depth / half width
 SPOT_D = 2.5               # penalty spot distance from goal line
@@ -46,6 +46,7 @@ FLOOR_GREEN = (0.30, 0.66, 0.18)    # plain floor (run-off area)
 GREEN_LIGHT = (0.36, 0.80, 0.20)    # light mowing stripe
 GREEN_DARK = (0.18, 0.56, 0.12)     # dark mowing stripe
 WHITE = (1.0, 1.0, 1.0)
+RUNOFF_X = 11.3        # floor half length (green base reaches the end boards)
 
 
 def _loc(**attrs):
@@ -416,7 +417,11 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
         bs.timer(5, team1.delete)
         bs.timer(5, team2.delete)
         bs.timer(5, vs_text.delete)
-        self.build_goals()
+        try:
+            self.build_goals()
+        except Exception:
+            babase.print_exception()
+        bs.timer(0.3, _safe_draw_pitch)
         bs.getsound('crowdChant').play()
         self.map_highlights()
         self.setup_standard_time_limit(self.time_limit)
@@ -943,89 +948,89 @@ class SoccerMap(maps.HockeyStadium):
         self.use_fixed_vr_overlay = False
         self.node.materials = [shared.footing_material]
         gnode.floor_reflection = False
-        try:
-            self.floor.color_texture = bs.gettexture('white')
-        except Exception:
-            pass
-        self.floor.color = FLOOR_GREEN
-        try:
-            self._draw_markings()
-        except Exception:
-            babase.print_exception()
+        self.floor.color = (0.45, 1.0, 0.30)
 
-    def _draw_markings(self) -> None:
-        """Real football pitch: mowing stripes + exact, symmetric markings.
-        Only filled discs/ellipses are used (they render solid)."""
-        import math as _m
-        L, W = PITCH_L, PITCH_W
+def draw_pitch() -> None:
+    """Football pitch overlay: dark mowing stripes (small discs) + symmetric
+    white markings. Runs separately from map creation, so a failure here can
+    never break the map or the game."""
+    import math as _m
+    L, W = PITCH_L, PITCH_W
 
-        def disc(x, z, sx, sz, color, y):
-            _loc(shape='circle', position=(x, y, z), size=(sx, 1.0, sz),
-                 color=color, opacity=1, drawShadow=False)
+    def disc(x, y, z, size, color):
+        _loc(shape='circle', position=(x, y, z), size=size,
+             color=color, opacity=1, drawShadow=False)
 
-        def dot(x, z, d=LINE_T * 1.4):
-            disc(x, z, d, d, WHITE, 0.03)
+    def dot(x, z, d=0.2):
+        disc(x, 0.07, z, [d], WHITE)
 
-        def vline(x, z1, z2):          # line running along z at fixed x
-            n = max(1, int(_m.ceil(abs(z2 - z1) / 1.2)))
-            step = (z2 - z1) / n
-            for k in range(n):
-                disc(x, z1 + step * (k + 0.5), LINE_T, abs(step) * 2.0,
-                     WHITE, 0.02)
-            dot(x, z1)
-            dot(x, z2)
+    def lens(x, z, sx, sz):
+        disc(x, 0.06, z, (sx, 10, sz), WHITE)
 
-        def hline(z, x1, x2):          # line running along x at fixed z
-            n = max(1, int(_m.ceil(abs(x2 - x1) / 1.2)))
-            step = (x2 - x1) / n
-            for k in range(n):
-                disc(x1 + step * (k + 0.5), z, abs(step) * 2.0, LINE_T,
-                     WHITE, 0.02)
-            dot(x1, z)
-            dot(x2, z)
+    def vline(x, z1, z2):              # line along z
+        n = max(1, int(_m.ceil(abs(z2 - z1) / 1.2)))
+        step = (z2 - z1) / n
+        for k in range(n):
+            lens(x, z1 + step * (k + 0.5), LINE_T, abs(step) * 2.0)
+        dot(x, z1, LINE_T * 1.3)
+        dot(x, z2, LINE_T * 1.3)
 
-        # 1) mowing stripes (alternating light / dark, symmetric)
-        sw = 2 * L / STRIPES
-        for i in range(STRIPES):
-            col = GREEN_DARK if i % 2 == 1 else GREEN_LIGHT
-            disc(-L + sw * (i + 0.5), 0, sw + 0.04, 48.0, col, 0.01)
-        # 2) outer lines
-        hline(W, -L, L)
-        hline(-W, -L, L)
-        vline(L, -W, W)
-        vline(-L, -W, W)
-        # halfway line + centre circle + centre spot
-        vline(0, -W, W)
-        for k in range(0, 360, 6):
+    def hline(z, x1, x2):              # line along x
+        n = max(1, int(_m.ceil(abs(x2 - x1) / 1.2)))
+        step = (x2 - x1) / n
+        for k in range(n):
+            lens(x1 + step * (k + 0.5), z, abs(step) * 2.0, LINE_T)
+        dot(x1, z, LINE_T * 1.3)
+        dot(x2, z, LINE_T * 1.3)
+
+    # 0) light-green base over the whole floor (incl. behind the goals)
+    disc(0, 0.03, 0, (RUNOFF_X * 2, 10, 44.0), GREEN_LIGHT)
+    # 1) mowing stripes: light / dark alternating, odd count -> symmetric.
+    #    (long ellipses: clipped by the boards, so they look like rectangles)
+    sw = 2 * L / STRIPES
+    for i in range(STRIPES):
+        col = GREEN_DARK if i % 2 == 1 else GREEN_LIGHT
+        disc(-L + sw * (i + 0.5), 0.04, 0, (sw + 0.03, 10, 44.0), col)
+    # 2) outer lines
+    hline(W, -L, L)
+    hline(-W, -L, L)
+    vline(L, -W, W)
+    vline(-L, -W, W)
+    # halfway line, centre circle, centre spot
+    vline(0, -W, W)
+    for k in range(0, 360, 6):
+        a = _m.radians(k)
+        dot(CIRCLE_R * _m.cos(a), CIRCLE_R * _m.sin(a))
+    dot(0, 0, 0.32)
+    # 3) both ends, mirrored
+    for s in (-1, 1):
+        vline(s * (L - PEN_D), -PEN_HW, PEN_HW)            # penalty area
+        hline(PEN_HW, s * (L - PEN_D), s * L)
+        hline(-PEN_HW, s * (L - PEN_D), s * L)
+        vline(s * (L - GA_D), -GA_HW, GA_HW)                # goal area
+        hline(GA_HW, s * (L - GA_D), s * L)
+        hline(-GA_HW, s * (L - GA_D), s * L)
+        sx = s * (L - SPOT_D)                               # spot + arc
+        dot(sx, 0, 0.32)
+        edge = s * (L - PEN_D)
+        for k in range(0, 360, 5):
             a = _m.radians(k)
-            dot(CIRCLE_R * _m.cos(a), CIRCLE_R * _m.sin(a))
-        dot(0, 0, 0.30)
-        # 3) both ends (identical, mirrored)
-        for s in (-1, 1):
-            # penalty area
-            vline(s * (L - PEN_D), -PEN_HW, PEN_HW)
-            hline(PEN_HW, s * (L - PEN_D), s * L)
-            hline(-PEN_HW, s * (L - PEN_D), s * L)
-            # goal area
-            vline(s * (L - GA_D), -GA_HW, GA_HW)
-            hline(GA_HW, s * (L - GA_D), s * L)
-            hline(-GA_HW, s * (L - GA_D), s * L)
-            # penalty spot + arc (only the part outside the penalty area)
-            sx = s * (L - SPOT_D)
-            dot(sx, 0, 0.30)
-            edge = s * (L - PEN_D)
-            for k in range(0, 360, 5):
+            px = sx + CIRCLE_R * _m.cos(a)
+            pz = CIRCLE_R * _m.sin(a)
+            if s * (px - edge) < -0.05:
+                dot(px, pz)
+        for cz in (-W, W):                                  # corner arcs
+            cs = -1 if cz > 0 else 1
+            for k in range(0, 91, 15):
                 a = _m.radians(k)
-                px = sx + CIRCLE_R * _m.cos(a)
-                pz = CIRCLE_R * _m.sin(a)
-                if s * (px - edge) < -0.05:
-                    dot(px, pz)
-            # corner arcs
-            for cz in (-W, W):
-                cs = -1 if cz > 0 else 1
-                for k in range(0, 91, 15):
-                    a = _m.radians(k)
-                    dot(s * L - s * 0.5 * _m.cos(a), cz + cs * 0.5 * _m.sin(a))
+                dot(s * L - s * 0.5 * _m.cos(a), cz + cs * 0.5 * _m.sin(a))
+
+
+def _safe_draw_pitch() -> None:
+    try:
+        draw_pitch()
+    except Exception:
+        babase.print_exception()
 
 
 # Register the map (import time, like the original mod)
