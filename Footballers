@@ -36,7 +36,7 @@ PITCH_W = 4.9          # half width   (touch lines at z = +-PITCH_W)
 STRIPES = 11           # odd number = symmetric mowing stripes
 LINE_T = 0.16          # line thickness
 GOAL_W = 3.7           # goal mouth width
-GOAL_H = 1.7           # goal height
+GOAL_H = 1.85          # goal height
 GOAL_D = 1.8           # goal depth (behind the goal line)
 NET_CELL = 0.45        # net grid cell size
 PEN_D, PEN_HW = 3.4, 3.9   # penalty area depth / half width
@@ -47,14 +47,14 @@ FLOOR_GREEN = (0.24, 0.53, 0.14)    # plain floor (run-off area)
 GREEN_LIGHT = (0.28, 0.64, 0.16)    # light mowing stripe
 GREEN_DARK = (0.14, 0.45, 0.10)     # dark mowing stripe
 WHITE = (1.0, 1.0, 1.0)
-BOUND_X = 11.0                # invisible ball-only walls: end walls (inner face)
-BOUND_Z = 5.0                 # invisible ball-only walls: side walls (inner face)
-BOUND_CEIL = 4.5              # ball cannot fly higher than this
+BOUND_X = 12.8                # invisible ball-only walls: end walls (inner face)
+BOUND_Z = 5.6                 # invisible ball-only walls: side walls (inner face)
+BOUND_CEIL = 18.0             # ball cannot fly higher than this
 FORCE_PICKUP = True           # players can grab the ball / other players
 NO_BOMBS = True               # bomb button disabled
 FORCE_DAMAGE = True           # players can be hurt (no invincibility)
 TEAM_NAMES = ('FCB', 'RMA')   # team 0 (blue) / team 1 (red) names on screen
-WALL_DARK = 0.03              # wall brightness (1.0 = original, lower = darker)
+WALL_DARK = 0.0              # wall brightness (1.0 = original, lower = darker)
 RUNOFF_X = 11.3        # floor half length (green base reaches the end boards)
 
 
@@ -608,6 +608,8 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
         except Exception:
             babase.print_exception()
         bs.timer(0.3, _safe_draw_pitch)
+        bs.timer(0.0, self.darken_walls)
+        bs.timer(0.5, self.darken_walls)
         if not self.gk_mode:
             try:
                 self.build_boundary()
@@ -632,6 +634,28 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
         else:
             self.update_scoreboard()
             self.spawn_ball()
+
+    def darken_walls(self) -> None:
+        """Make every terrain node of the map except the floor pure black
+        (unlit), so the walls/stands are black but still present."""
+        floor = getattr(self.map, 'floor', None)
+        for node in bs.getnodes():
+            try:
+                if node.getnodetype() != 'terrain':
+                    continue
+                if floor is not None and node == floor:
+                    continue
+                node.color = (0.0, 0.0, 0.0)
+                try:
+                    node.lighting = False
+                except Exception:
+                    pass
+                try:
+                    node.reflection_scale = [0.0]
+                except Exception:
+                    pass
+            except Exception:
+                pass
 
     def build_boundary(self) -> None:
         """Invisible walls + ceiling that only the ball collides with, so it
