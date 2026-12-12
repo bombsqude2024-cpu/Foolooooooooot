@@ -607,6 +607,7 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
             self.build_goals()
         except Exception:
             babase.print_exception()
+        bs.timer(0.3, _safe_draw_pitch)
         if not self.gk_mode:
             try:
                 self.build_boundary()
@@ -814,8 +815,6 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
                         if self.scorer != self.assister and self.assister in scoring_team.players:
                             pos = self.assister.actor.node.position
                             self.stats.player_scored(self.assister, 70, color=team_color)
-                            bs.broadcastmessage(f"Goal Scorer: {self.scorer.getname()}", color=(0,1,0))
-                            bs.broadcastmessage(f"Assister: {self.assister.getname()}", color=(1,0.1,1))
                             self.assister_txt = Text( 'Thanks bro',0.020,(pos[0], pos[1]+1.25, pos[2]),shadow=2)
                             bs.animate_array(self.assister.actor.node, 'color', 3, {0:prev_color, 0.10:(0, 0, 1.5), 1.5:prev_color})
                             bs.animate(self.assister_txt.node, 'opacity', {0:0, 0.10:1, 1.5:0})
@@ -826,9 +825,9 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
                             )
                             bs.timer(self.bsd, self.assister_txt.delete)
                         else:
-                            bs.broadcastmessage(f"Goal Scorer: {self.scorer.getname()}", color=(0,1,0))
+                            pass
                     except:
-                        bs.broadcastmessage(f"Goal Scorer: {self.scorer.getname()}", color=(0,1,0))
+                        pass
                     pos = self.scorer.actor.node.position
                     self.scorer_txt = Text(scorer_celebration_txt, 0.020, (pos[0], pos[1]+1.25, pos[2]), team_color,2)
                     bs.animate(self.scorer_txt.node, 'opacity', {0:0, 0.10:1, 1.5:0})
@@ -1217,7 +1216,6 @@ class SoccerMap(maps.HockeyStadium):
                 getattr(self, _name).color = (WALL_DARK, WALL_DARK, WALL_DARK)
             except Exception:
                 pass
-        _safe_draw_pitch()
 
 def draw_pitch() -> None:
     """Football pitch overlay: dark mowing stripes (small discs) + symmetric
