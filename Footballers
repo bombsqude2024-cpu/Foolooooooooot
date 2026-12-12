@@ -46,8 +46,11 @@ FLOOR_GREEN = (0.30, 0.66, 0.18)    # plain floor (run-off area)
 GREEN_LIGHT = (0.36, 0.80, 0.20)    # light mowing stripe
 GREEN_DARK = (0.18, 0.56, 0.12)     # dark mowing stripe
 WHITE = (1.0, 1.0, 1.0)
+FORCE_PICKUP = True           # players can grab the ball / other players
+NO_BOMBS = True               # bomb button disabled
+FORCE_DAMAGE = True           # players can be hurt (no invincibility)
 TEAM_NAMES = ('FCB', 'RMA')   # team 0 (blue) / team 1 (red) names on screen
-WALL_DARK = 0.20              # wall brightness (1.0 = original, lower = darker)
+WALL_DARK = 0.14              # wall brightness (1.0 = original, lower = darker)
 RUNOFF_X = 11.3        # floor half length (green base reaches the end boards)
 
 
@@ -58,59 +61,83 @@ def _tvtext(txt, pos, scale=1.0, color=(1, 1, 1), h='center', flat=1.0, shadow=0
         'v_attach': 'top', 'flatness': flat, 'shadow': shadow})
 
 
-class TVBoard:
-    """Broadcast-style (FIFA / TV) scoreboard, top-left:
-    [ 04:52 | FCB  0 - 0  RMA ] with half label and team colour bars."""
+class _Rect:
+    """Solid coloured rectangle in screen space (top-left origin).
+    Uses a tinted image when the game supports it, otherwise a grid of
+    full-block glyphs, so it is a crisp frame either way."""
 
-    X0, Y0 = 14, -92
-
-    def __init__(self, names, colors, timed: bool) -> None:
-        self.timed = timed
+    def __init__(self, cx, cy, w, h, color, opacity=1.0) -> None:
+        self.img = None
         self.nodes = []
-        x0, y0 = self.X0, self.Y0
         try:
-            tex = bs.gettexture('shadow')
-            for _ in range(4):            # dark translucent broadcast bar
-                self.nodes.append(bs.newnode('image', attrs={
-                    'texture': tex, 'attach': 'topLeft',
-                    'position': (x0 + 185, y0), 'scale': (440, 86),
-                    'opacity': 0.95}))
-            for _ in range(2):            # darker clock box
-                self.nodes.append(bs.newnode('image', attrs={
-                    'texture': tex, 'attach': 'topLeft',
-                    'position': (x0 + 55, y0), 'scale': (150, 80),
-                    'opacity': 0.9}))
+            self.img = bs.newnode('image', attrs={
+                'texture': bs.gettexture('white'), 'color': color,
+                'attach': 'topLeft', 'position': (cx, cy), 'scale': (w, h),
+                'opacity': opacity})
+        except Exception:
+            self.img = None
+        if self.img is None:
+            cols = max(1, int(round(w / 11.0)))
+            rows = max(1, int(round(h / 11.0)))
+            for a in range(cols):
+                for b in range(rows):
+                    x = cx - w / 2 + (a + 0.5) * w / cols
+                    y = cy + h / 2 - (b + 0.5) * h / rows
+                    self.nodes.append(_tvtext('\u2588', (x, y), 0.8, color,
+                                              flat=1.0))
+
+    def set_color(self, color) -> None:
+        try:
+            if self.img is not None:
+                self.img.color = color
+            for n in self.nodes:
+                n.color = color
         except Exception:
             pass
-        gold = (1.0, 0.85, 0.2)
-        self.clock = _tvtext('00:00', (x0 + 55, y0 + 6), 1.25, (1, 1, 1))
+
+
+class TVBoard:
+    """Modern broadcast scoreboard in a frame (top-left):
+    [clock | tab FCB [0][0] RMA tab]"""
+
+    L, Y0 = 14, -92
+    GOLD = (1.0, 0.82, 0.2)
+    NAVY = (0.03, 0.06, 0.16)
+    WHITE_BOX = (0.95, 0.95, 0.98)
+
+    def __init__(self, names, colors, timed: bool) -> None:
+        L, y0 = self.L, self.Y0
+        # gold outer frame, navy bar, black clock box
+        _Rect(L + 160, y0, 322, 58, self.GOLD)
+        _Rect(L + 160, y0, 318, 54, self.NAVY)
+        _Rect(L + 45, y0, 90, 54, (0.0, 0.0, 0.0))
+        # team colour tabs
+        _Rect(L + 97, y0, 6, 54, colors[0])
+        _Rect(L + 309, y0, 6, 54, colors[1])
+        # score boxes (white with dark digits, TV style)
+        self.box_a = _Rect(L + 176, y0, 30, 42, self.WHITE_BOX)
+        self.box_b = _Rect(L + 210, y0, 30, 42, self.WHITE_BOX)
+        # texts
+        self.clock = _tvtext('00:00', (L + 45, y0 + 7), 1.1, (1, 1, 1),
+                             shadow=1.0)
         self.half = _tvtext('1ST HALF' if timed else 'LIVE',
-                            (x0 + 55, y0 - 22), 0.5, gold)
-        self.nodes += [self.clock, self.half,
-                       _tvtext('|', (x0 + 112, y0), 1.9, (1, 1, 1, 0.35))]
-        # team names + colour bars (underline built from '_' glyphs)
-        self.nodes.append(_tvtext(names[0], (x0 + 163, y0 + 6), 1.35, (1, 1, 1)))
-        self.nodes.append(_tvtext(names[1], (x0 + 355, y0 + 6), 1.35, (1, 1, 1)))
-        for cx, col in ((x0 + 163, colors[0]), (x0 + 355, colors[1])):
-            for k in range(5):
-                self.nodes.append(_tvtext('____', (cx, y0 - 16 - k * 1.3),
-                                          1.3, col))
-        # scores
-        self.sa = _tvtext('0', (x0 + 235, y0 + 4), 1.9, (1, 1, 1))
-        self.sb = _tvtext('0', (x0 + 283, y0 + 4), 1.9, (1, 1, 1))
-        self.nodes += [self.sa, self.sb,
-                       _tvtext('-', (x0 + 259, y0 + 4), 1.4, (1, 1, 1, 0.6))]
+                            (L + 45, y0 - 17), 0.42, self.GOLD, shadow=1.0)
+        _tvtext(names[0], (L + 133, y0), 1.2, (1, 1, 1), shadow=1.0)
+        _tvtext(names[1], (L + 262, y0), 1.2, (1, 1, 1), shadow=1.0)
+        ink = (0.04, 0.06, 0.18)
+        self.sa = _tvtext('0', (L + 176, y0), 1.9, ink)
+        self.sb = _tvtext('0', (L + 210, y0), 1.9, ink)
         self._a = self._b = 0
 
     def set_scores(self, a: int, b: int) -> None:
-        for node, new, old in ((self.sa, a, self._a), (self.sb, b, self._b)):
+        for node, box, new, old in ((self.sa, self.box_a, a, self._a),
+                                    (self.sb, self.box_b, b, self._b)):
             try:
                 node.text = str(new)
                 if new != old:
-                    bs.animate(node, 'scale', {0: 3.0, 0.4: 1.9})
-                    bs.animate_array(node, 'color', 3, {
-                        0: (1.0, 0.85, 0.2), 2.5: (1.0, 0.85, 0.2),
-                        3.0: (1, 1, 1)})
+                    bs.animate(node, 'scale', {0: 3.2, 0.4: 1.9})
+                    box.set_color(self.GOLD)
+                    bs.timer(3.0, bs.Call(box.set_color, self.WHITE_BOX))
             except Exception:
                 pass
         self._a, self._b = a, b
@@ -365,8 +392,8 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
         # Game Settings
         self.map_posters = bool(settings['Map Posters'])
         self.limited_map = bool(settings['Map Limits (Invisible Walls)'])
-        self.invincible_mode = bool(settings['Invincible Players'])
-        self.enable_pickup = bool(settings['Enable Pickup'])
+        self.invincible_mode = bool(settings['Invincible Players']) and not FORCE_DAMAGE
+        self.enable_pickup = bool(settings['Enable Pickup']) or FORCE_PICKUP
         self.icy_ground = bool(settings['Icy Ground'])
         self.slow_motion = bool(settings['Epic SlowMotion'])
         self.night_mode = bool(settings['Night Mode'])
@@ -606,10 +633,16 @@ class SoccerGame(bs.TeamGameActivity[Player, Team]):
         else:
             player.has_been_hurt = True
             spaz = self.spawn_player_spaz(player)
-        if self.enable_pickup:
-            spaz.connect_controls_to_player(enable_pickup=True)
-        else:
-            spaz.connect_controls_to_player(enable_pickup=False)
+        try:
+            spaz.connect_controls_to_player(enable_pickup=self.enable_pickup,
+                                            enable_bomb=not NO_BOMBS)
+        except TypeError:
+            spaz.connect_controls_to_player(enable_pickup=self.enable_pickup)
+        if NO_BOMBS:
+            try:
+                spaz.bomb_count = 0
+            except Exception:
+                pass
         #player.assigninput(babase.InputType.JUMP_PRESS, lambda: self.backflip_player(player))
         return spaz
 
@@ -1139,7 +1172,7 @@ def draw_pitch() -> None:
             cs = -1 if cz > 0 else 1
             for k in range(0, 91, 15):
                 a = _m.radians(k)
-                dot(s * L - s * 0.5 * _m.cos(a), cz + cs * 0.5  * _m.sin(a))
+                dot(s * L - s * 0.5 * _m.cos(a), cz + cs * 0.5 * _m.sin(a))
 
 
 def _safe_draw_pitch() -> None:
